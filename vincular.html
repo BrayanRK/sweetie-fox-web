@@ -85,7 +85,7 @@
           </div>
           <div class="stepper-progress-step" id="step-node-2">
             <b>2</b>
-            <span><strong>Verificación</strong><small>Generar clave de 8 dígitos</small></span>
+            <span><strong>Verificación</strong><small>Generar código o QR</small></span>
           </div>
           <div class="stepper-progress-step" id="step-node-3">
             <b>3</b>
@@ -129,16 +129,18 @@
 
               <div id="status-feedback-box" style="display: none; padding: 12px; border-radius: var(--radius-md); font-size: var(--text-xs); margin-bottom: 16px; border: 1px solid var(--border-dim);"></div>
 
-              <button type="submit" id="btn-submit-pair" class="btn btn-primary" style="width: 100%;">
-                <span>Generar Codigo de 8 Digitos</span>
-              </button>
+              <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                <button type="submit" value="code" class="btn btn-primary">Generar código</button>
+                <button type="submit" value="qr" class="btn btn-secondary">Generar QR</button>
+              </div>
             </form>
 
-            <!-- Panel de Codigo Generado -->
+            <!-- Resultado de vinculación -->
             <div id="code-result-panel" class="code-display-box">
-              <div style="font-size: var(--text-xs); font-weight: 600; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.05em;">
-                Codigo de Vinculacion WhatsApp
+              <div id="pairing-title" style="font-size: var(--text-xs); font-weight: 600; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.05em;">
+                Vinculación de WhatsApp
               </div>
+              <img id="fox-pairing-qr" width="240" height="240" style="max-width: 100%; height: auto; margin: 8px auto;" alt="QR de vinculación de WhatsApp" hidden>
               <div id="code-text-big" class="code-digits-large">---- ----</div>
               <div style="display: flex; gap: 8px; justify-content: center;">
                 <button type="button" id="btn-copy-code" class="btn btn-secondary btn-sm">Copiar Codigo</button>
@@ -170,16 +172,16 @@
               <div class="pairing-step">
                 <span class="step-num">2</span>
                 <div>
-                  <div class="step-body-title">Selecciona vincular con numero</div>
-                  <div class="step-body-desc">Toca en "Vincular un dispositivo" y elige la opcion inferior: "Vincular con el numero de telefono en su lugar".</div>
+                  <div class="step-body-title">Vincula por QR o número</div>
+                  <div class="step-body-desc">Pulsa «Vincular un dispositivo» para escanear el QR. Para usar un código, elige «Vincular con número de teléfono».</div>
                 </div>
               </div>
 
               <div class="pairing-step">
                 <span class="step-num">3</span>
                 <div>
-                  <div class="step-body-title">Ingresa el codigo de 8 digitos</div>
-                  <div class="step-body-desc">Escribe los 8 caracteres que se muestran en pantalla. La conexion se establecera de inmediato y tu sesion quedara guardada.</div>
+                  <div class="step-body-title">Confirma la conexión</div>
+                  <div class="step-body-desc">Si elegiste código, escribe los 8 caracteres que se muestran en pantalla. La página te avisará cuando el subbot esté conectado.</div>
                 </div>
               </div>
             </div>
@@ -328,15 +330,25 @@
 
       // 2. Formulario y Polling de Estado
       const form = document.getElementById('form-vincular');
-      const submitBtn = document.getElementById('btn-submit-pair');
+      const submitButtons = form.querySelectorAll('button[type="submit"]');
       const feedback = document.getElementById('status-feedback-box');
       const codePanel = document.getElementById('code-result-panel');
       const codeText = document.getElementById('code-text-big');
+      const pairingTitle = document.getElementById('pairing-title');
+      const qrImage = document.getElementById('fox-pairing-qr');
       const copyBtn = document.getElementById('btn-copy-code');
       const radarDot = document.getElementById('radar-dot');
       const radarText = document.getElementById('radar-status-text');
 
       let pollTimer = null;
+      let activePairing = null;
+      function clearCredential() {
+        qrImage.hidden = true;
+        qrImage.removeAttribute('src');
+        codeText.textContent = '';
+        codeText.hidden = true;
+        copyBtn.style.display = 'none';
+      }
 
       function showFeedback(msg, isError = false) {
         feedback.style.display = 'block';
@@ -355,16 +367,26 @@
           clearInterval(pollTimer);
           pollTimer = null;
         }
+        activePairing = null;
       }
 
-      async function pollStatus(targetNumber) {
+      async function pollStatus(pairing) {
+        if (activePairing !== pairing) return;
+        if (Date.now() >= pairing.expiresAt) {
+          stopPolling();
+          clearCredential();
+          radarText.textContent = 'La vinculación expiró. Genera una nueva si el subbot sigue desconectado.';
+          return;
+        }
+        const targetNumber = pairing.phone;
         try {
           const res = await fetch(`/api/subbot/estado/${targetNumber}`);
           const data = await res.json();
-          if (!data || !data.ok) return;
+          if (activePairing !== pairing || !data?.ok) return;
 
           if (data.connected) {
             stopPolling();
+            clearCredential();
             radarDot.classList.add('connected');
             radarText.textContent = `Subbot conectado correctamente (${data.name || 'WhatsApp'})`;
             showFeedback(`Tu sesion (${data.name || targetNumber}) se ha vinculado exitosamente como Subbot.`, false);
@@ -373,9 +395,9 @@
           }
 
           if (data.connecting) {
-            radarText.textContent = 'WhatsApp detecto el codigo... sincronizando credenciales...';
+            radarText.textContent = 'Esperando confirmación de WhatsApp…';
           } else {
-            radarText.textContent = 'Esperando que ingreses el codigo en WhatsApp...';
+            radarText.textContent = pairing.method === 'qr' ? 'Esperando a que escanees el QR…' : 'Esperando a que ingreses el código…';
           }
         } catch (_) {}
       }
@@ -384,6 +406,8 @@
         e.preventDefault();
         hideFeedback();
         stopPolling();
+        clearCredential();
+        codePanel.classList.remove('active');
         radarDot.classList.remove('connected');
 
         const rawDigits = (phoneInput.value || '').replace(/\D/g, '');
@@ -393,14 +417,15 @@
         }
 
         const fullNumber = `${currentCountry.dial}${rawDigits}`;
-        submitBtn.disabled = true;
-        submitBtn.innerHTML = '<span>Solicitando codigo a WhatsApp...</span>';
+        const method = e.submitter?.value === 'qr' ? 'qr' : 'code';
+        submitButtons.forEach(button => { button.disabled = true; });
+        showFeedback(method === 'qr' ? 'Generando QR…' : 'Generando código…');
 
         try {
           const res = await fetch('/api/subbot/solicitar', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ numero: fullNumber })
+            body: JSON.stringify({ numero: fullNumber, method })
           });
 
           const data = await res.json();
@@ -409,24 +434,38 @@
             return;
           }
 
+          if (method === 'qr' && !data.qrImage) {
+            showFeedback('No se recibió el QR. Intenta de nuevo.', true);
+            return;
+          }
+          hideFeedback();
           const rawCode = data.code || data.rawCode || '';
           const formatted = rawCode.length === 8 ? `${rawCode.slice(0, 4)} - ${rawCode.slice(4)}` : rawCode;
 
-          codeText.textContent = formatted;
+          pairingTitle.textContent = method === 'qr' ? 'Escanea desde Dispositivos vinculados' : 'Código de vinculación';
+          if (method === 'qr') {
+            qrImage.src = data.qrImage;
+            qrImage.hidden = false;
+          } else {
+            codeText.textContent = formatted;
+            codeText.hidden = false;
+            copyBtn.style.display = '';
+          }
           codePanel.classList.add('active');
-          radarText.textContent = 'Esperando ingreso de codigo en tu aplicacion...';
+          radarText.textContent = method === 'qr' ? 'Esperando a que escanees el QR…' : 'Esperando a que ingreses el código…';
           document.getElementById('step-node-2')?.classList.add('active');
           document.getElementById('step-node-3')?.classList.add('active');
 
-          pollTimer = setInterval(() => pollStatus(fullNumber), window.CONFIG?.POLL_INTERVAL_MS || 3000);
-          pollStatus(fullNumber);
+          const pairing = { phone: fullNumber, method, expiresAt: data.expiresAt || Date.now() + 60_000 };
+          activePairing = pairing;
+          pollTimer = setInterval(() => pollStatus(pairing), window.CONFIG?.POLL_INTERVAL_MS || 3000);
+          pollStatus(pairing);
 
           codePanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         } catch (_) {
           showFeedback('Error de comunicacion con el servidor. Revisa tu conexion e intenta otra vez.', true);
         } finally {
-          submitBtn.disabled = false;
-          submitBtn.innerHTML = '<span>Generar Codigo de 8 Digitos</span>';
+          submitButtons.forEach(button => { button.disabled = false; });
         }
       });
 
