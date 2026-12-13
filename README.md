@@ -2,7 +2,8 @@
 
 Plataforma web modular para Sweetie Fox (WhatsApp Multi-Device):
 - Dashboard editorial con telemetria en vivo.
-- Vinculacion de subbots mediante codigo de 8 digitos.
+- Vinculación de subbots por código o QR.
+- Perfiles de sesión Web, Android personal y WhatsApp Business companion.
 - Catalogo filtrable de comandos en tiempo real.
 - Salon de la Fama y clasificacion de Batallas de Grupos.
 - Album interactivo de cartas coleccionables anime.

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1C1917">
-  <meta name="description" content="Vinculacion de subbots de WhatsApp con codigo de 8 digitos. Sin contrasenas ni escaneo de camara.">
+  <meta name="description" content="Vincula Sweetie Fox como Web, Android personal o WhatsApp Business companion.">
   <title>Vincular Subbot — Sweetie Fox</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/assets/css/main.css">
@@ -127,10 +127,22 @@
                 </div>
               </div>
 
+              <div class="form-group">
+                <label class="form-label" for="pairing-profile">Tipo de dispositivo vinculado</label>
+                <select id="pairing-profile" class="input-field" aria-describedby="pairing-profile-help">
+                  <option value="web">Web universal — código o QR</option>
+                  <option value="android">Android personal — QR y ViewOnce</option>
+                  <option value="android_business">WhatsApp Business — QR y ViewOnce</option>
+                </select>
+                <div id="pairing-profile-help" style="font-size: var(--text-xs); color: var(--text-faint); margin-top: 8px;">
+                  Web permite código o QR. Los perfiles Android requieren QR; elige Business si la aplicación del dispositivo compañero es WhatsApp Business.
+                </div>
+              </div>
+
               <div id="status-feedback-box" style="display: none; padding: 12px; border-radius: var(--radius-md); font-size: var(--text-xs); margin-bottom: 16px; border: 1px solid var(--border-dim);"></div>
 
               <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-                <button type="submit" value="code" class="btn btn-primary">Generar código</button>
+                <button type="submit" id="btn-generate-code" value="code" class="btn btn-primary">Generar código Web</button>
                 <button type="submit" value="qr" class="btn btn-secondary">Generar QR</button>
               </div>
             </form>
@@ -172,8 +184,8 @@
               <div class="pairing-step">
                 <span class="step-num">2</span>
                 <div>
-                  <div class="step-body-title">Vincula por QR o número</div>
-                  <div class="step-body-desc">Pulsa «Vincular un dispositivo» para escanear el QR. Para usar un código, elige «Vincular con número de teléfono».</div>
+                  <div class="step-body-title">Vincula según el perfil elegido</div>
+                  <div class="step-body-desc">Web acepta QR o «Vincular con número de teléfono». Android personal y WhatsApp Business companion usan QR desde «Dispositivos vinculados».</div>
                 </div>
               </div>
 
@@ -331,6 +343,9 @@
       // 2. Formulario y Polling de Estado
       const form = document.getElementById('form-vincular');
       const submitButtons = form.querySelectorAll('button[type="submit"]');
+      const codeButton = document.getElementById('btn-generate-code');
+      const profileSelect = document.getElementById('pairing-profile');
+      const profileHelp = document.getElementById('pairing-profile-help');
       const feedback = document.getElementById('status-feedback-box');
       const codePanel = document.getElementById('code-result-panel');
       const codeText = document.getElementById('code-text-big');
@@ -342,6 +357,24 @@
 
       let pollTimer = null;
       let activePairing = null;
+      function syncProfileControls() {
+        const profile = profileSelect.value;
+        const androidProfile = profile === 'android' || profile === 'android_business';
+        codeButton.hidden = androidProfile;
+        codeButton.disabled = androidProfile;
+        profileHelp.textContent = androidProfile
+          ? 'Este perfil requiere QR. Escanea el código desde Dispositivos vinculados en la aplicación correspondiente.'
+          : 'Web permite código o QR. No habilita herramientas ViewOnce; para ellas elige un perfil Android.';
+      }
+      profileSelect.addEventListener('change', () => {
+        stopPolling();
+        clearCredential();
+        codePanel.classList.remove('active');
+        radarDot.classList.remove('connected');
+        syncProfileControls();
+      });
+      syncProfileControls();
+
       function clearCredential() {
         qrImage.hidden = true;
         qrImage.removeAttribute('src');
@@ -394,6 +427,15 @@
             return;
           }
 
+          if (data.status === 'pairing_failed') {
+            stopPolling();
+            clearCredential();
+            const message = data.failureMessage || data.message || 'WhatsApp rechazó la vinculación. Genera un QR nuevo.';
+            radarText.textContent = 'Vinculación rechazada por WhatsApp.';
+            showFeedback(message, true);
+            return;
+          }
+
           if (data.connecting) {
             radarText.textContent = 'Esperando confirmación de WhatsApp…';
           } else {
@@ -417,7 +459,16 @@
         }
 
         const fullNumber = `${currentCountry.dial}${rawDigits}`;
+        const profile = profileSelect.value;
         const method = e.submitter?.value === 'qr' ? 'qr' : 'code';
+        if (!['web', 'android', 'android_business'].includes(profile)) {
+          showFeedback('Selecciona un perfil de vinculación válido.', true);
+          return;
+        }
+        if (profile !== 'web' && method !== 'qr') {
+          showFeedback('Los perfiles Android solo se pueden vincular por QR.', true);
+          return;
+        }
         submitButtons.forEach(button => { button.disabled = true; });
         showFeedback(method === 'qr' ? 'Generando QR…' : 'Generando código…');
 
@@ -425,12 +476,17 @@
           const res = await fetch('/api/subbot/solicitar', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ numero: fullNumber, method })
+            body: JSON.stringify({ numero: fullNumber, method, profile })
           });
 
           const data = await res.json();
           if (!data || !data.ok) {
             showFeedback(data.message || 'No fue posible generar el codigo en este momento. Intenta nuevamente.', true);
+            return;
+          }
+
+          if (data.profile !== profile) {
+            showFeedback('El servidor todavía no confirma este perfil. Actualiza el backend del bot y vuelve a intentarlo.', true);
             return;
           }
 
@@ -442,7 +498,11 @@
           const rawCode = data.code || data.rawCode || '';
           const formatted = rawCode.length === 8 ? `${rawCode.slice(0, 4)} - ${rawCode.slice(4)}` : rawCode;
 
-          pairingTitle.textContent = method === 'qr' ? 'Escanea desde Dispositivos vinculados' : 'Código de vinculación';
+          const profileName = profile === 'android_business' ? 'WhatsApp Business'
+            : profile === 'android' ? 'Android personal' : 'Web';
+          pairingTitle.textContent = method === 'qr'
+            ? `Escanea desde Dispositivos vinculados · ${profileName}`
+            : `Código de vinculación · ${profileName}`;
           if (method === 'qr') {
             qrImage.src = data.qrImage;
             qrImage.hidden = false;
@@ -456,7 +516,7 @@
           document.getElementById('step-node-2')?.classList.add('active');
           document.getElementById('step-node-3')?.classList.add('active');
 
-          const pairing = { phone: fullNumber, method, expiresAt: data.expiresAt || Date.now() + 60_000 };
+          const pairing = { phone: fullNumber, method, profile, expiresAt: data.expiresAt || Date.now() + 60_000 };
           activePairing = pairing;
           pollTimer = setInterval(() => pollStatus(pairing), window.CONFIG?.POLL_INTERVAL_MS || 3000);
           pollStatus(pairing);

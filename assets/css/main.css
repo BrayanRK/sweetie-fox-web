@@ -447,6 +447,10 @@ ul, ol {
   letter-spacing: 0.01em;
 }
 
+.btn[hidden] {
+  display: none;
+}
+
 .btn:active:not(:disabled) {
   transform: translateY(1px);
 }
