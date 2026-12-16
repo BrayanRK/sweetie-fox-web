@@ -364,6 +364,7 @@
       const elP2Sub = document.getElementById('prize-2-sub');
       const elP3Coins = document.getElementById('prize-3-coins');
       const elP3Sub = document.getElementById('prize-3-sub');
+      const prizeRankLabels = Array.from(document.querySelectorAll('#battle-rewards-panel .prize-pill-rank'));
 
       const POOLS = {
         'batalla-dia': {
@@ -383,11 +384,13 @@
         }
       };
 
-      function getBattlePrizeShares(pool) {
-        if (!pool) return null;
-        return [0.60, 0.25, 0.15].map(share => ({
-          coins: `+${Number(Math.round(pool.coins * share)).toLocaleString('es-CO')} Oro`,
-          sub: `+${Math.max(1, Math.round(pool.diamonds * share))} Diamantes • ${Math.max(1, Math.round(pool.cardsCount * share))} Cartas`
+      function getBattlePrizeShares(podium) {
+        if (!Array.isArray(podium) || podium.length < 3) return null;
+        return podium.slice(0, 3).map(prize => ({
+          rank: prize.rank,
+          sharePercent: prize.sharePercent,
+          coins: `+${Number(prize.coins || 0).toLocaleString('es-CO')} Oro`,
+          sub: `+${Number(prize.diamonds || 0).toLocaleString('es-CO')} Diamantes • ${Number(prize.cardsCount || 0).toLocaleString('es-CO')} Cartas`
         }));
       }
 
@@ -401,8 +404,9 @@
 
         const poolData = POOLS[currentCategory];
         if (poolData) {
-          const prizes = getBattlePrizeShares(battlesData?.[poolData.period]?.pool);
+          const prizes = getBattlePrizeShares(battlesData?.[poolData.period]?.podium);
           const unavailableText = 'Premios no disponibles';
+          const rankNames = ['🥇 1.er Puesto', '🥈 2.º Puesto', '🥉 3.er Puesto'];
           if (timerCaption) timerCaption.textContent = poolData.caption;
           if (elP1Coins) elP1Coins.textContent = prizes?.[0].coins || unavailableText;
           if (elP1Sub) elP1Sub.textContent = prizes?.[0].sub || 'Conectando con la batalla…';
@@ -410,6 +414,10 @@
           if (elP2Sub) elP2Sub.textContent = prizes?.[1].sub || 'Conectando con la batalla…';
           if (elP3Coins) elP3Coins.textContent = prizes?.[2].coins || unavailableText;
           if (elP3Sub) elP3Sub.textContent = prizes?.[2].sub || 'Conectando con la batalla…';
+          prizeRankLabels.forEach((label, index) => {
+            const prize = prizes?.[index];
+            label.textContent = prize ? `${rankNames[index]} (${prize.sharePercent}%)` : rankNames[index];
+          });
         }
 
         let endsIn = 0;
