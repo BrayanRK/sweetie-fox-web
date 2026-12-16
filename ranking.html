@@ -367,33 +367,29 @@
 
       const POOLS = {
         'batalla-dia': {
+          period: 'daily',
           title: 'Batalla Diaria',
-          caption: 'Corte diario oficial a las 4:00 PM COT (UTC-5)',
-          shares: [
-            { coins: '+$60,000 Oro', sub: '+6 Diamantes • 3 Cartas (1 SSR MVP)' },
-            { coins: '+$25,000 Oro', sub: '+3 Diamantes • 2 Cartas (SR)' },
-            { coins: '+$15,000 Oro', sub: '+1 Diamante • 1 Carta (R)' }
-          ]
+          caption: 'Corte diario oficial a las 4:00 PM COT (UTC-5)'
         },
         'batalla-semana': {
+          period: 'weekly',
           title: 'Guerra Semanal',
-          caption: 'Corte semanal cada domingo a las 4:00 PM COT',
-          shares: [
-            { coins: '+$300,000 Oro', sub: '+30 Diamantes • 8 Cartas (1 SSR MVP)' },
-            { coins: '+$125,000 Oro', sub: '+13 Diamantes • 5 Cartas (SR)' },
-            { coins: '+$75,000 Oro', sub: '+7 Diamantes • 3 Cartas (R)' }
-          ]
+          caption: 'Corte semanal cada domingo a las 4:00 PM COT'
         },
         'batalla-mes': {
+          period: 'monthly',
           title: 'Copa Mensual',
-          caption: 'Corte mensual el ultimo dia del mes a las 4:00 PM COT',
-          shares: [
-            { coins: '+$1,200,000 Oro', sub: '+120 Diamantes • 24 Cartas (2 SSR MVP)' },
-            { coins: '+$500,000 Oro', sub: '+50 Diamantes • 14 Cartas (SR)' },
-            { coins: '+$300,000 Oro', sub: '+30 Diamantes • 7 Cartas (R)' }
-          ]
+          caption: 'Corte mensual el ultimo dia del mes a las 4:00 PM COT'
         }
       };
+
+      function getBattlePrizeShares(pool) {
+        if (!pool) return null;
+        return [0.60, 0.25, 0.15].map(share => ({
+          coins: `+${Number(Math.round(pool.coins * share)).toLocaleString('es-CO')} Oro`,
+          sub: `+${Math.max(1, Math.round(pool.diamonds * share))} Diamantes • ${Math.max(1, Math.round(pool.cardsCount * share))} Cartas`
+        }));
+      }
 
       function updateCountdown() {
         if (!currentCategory.startsWith('batalla')) {
@@ -405,13 +401,15 @@
 
         const poolData = POOLS[currentCategory];
         if (poolData) {
+          const prizes = getBattlePrizeShares(battlesData?.[poolData.period]?.pool);
+          const unavailableText = 'Premios no disponibles';
           if (timerCaption) timerCaption.textContent = poolData.caption;
-          if (elP1Coins) elP1Coins.textContent = poolData.shares[0].coins;
-          if (elP1Sub) elP1Sub.textContent = poolData.shares[0].sub;
-          if (elP2Coins) elP2Coins.textContent = poolData.shares[1].coins;
-          if (elP2Sub) elP2Sub.textContent = poolData.shares[1].sub;
-          if (elP3Coins) elP3Coins.textContent = poolData.shares[2].coins;
-          if (elP3Sub) elP3Sub.textContent = poolData.shares[2].sub;
+          if (elP1Coins) elP1Coins.textContent = prizes?.[0].coins || unavailableText;
+          if (elP1Sub) elP1Sub.textContent = prizes?.[0].sub || 'Conectando con la batalla…';
+          if (elP2Coins) elP2Coins.textContent = prizes?.[1].coins || unavailableText;
+          if (elP2Sub) elP2Sub.textContent = prizes?.[1].sub || 'Conectando con la batalla…';
+          if (elP3Coins) elP3Coins.textContent = prizes?.[2].coins || unavailableText;
+          if (elP3Sub) elP3Sub.textContent = prizes?.[2].sub || 'Conectando con la batalla…';
         }
 
         let endsIn = 0;
